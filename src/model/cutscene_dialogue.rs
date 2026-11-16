@@ -1,6 +1,5 @@
 use std::{
-    cmp::min,
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::LazyLock,
 };
 
@@ -96,6 +95,7 @@ impl CutsceneDialogue {
         };
         let mut participant_to_speaker: HashMap<u32, String> = HashMap::new();
         let mut participant_to_var = HashMap::new();
+        let mut participant_to_id = HashMap::new();
         for participant in participant_list
             .iter()
             .filter(|p| matches!(p.kind(), InstanceKind::HelperObject))
@@ -120,7 +120,11 @@ impl CutsceneDialogue {
             }
         }
         let mut info_list: Vec<String> = Vec::new();
-        let mut var_list: Vec<String> = Vec::new();
+        let mut npc_list: Vec<String> = Vec::new();
+        let mut other_list: Vec<String> = Vec::new();
+        let mut name_set: HashSet<String> = HashSet::new();
+        let mut name_id_set = HashSet::new();
+        let mut similar_set = HashSet::new();
 
         for participant in participant_list {
             let p_id = participant.id() & 0xFFFFFF;
@@ -128,7 +132,7 @@ impl CutsceneDialogue {
             let InstanceData::HelperObject(help_obj) = participant.data() else {
                 continue;
             };
-            let mut extra = String::new();
+            let extra;
             let var_name;
             match help_obj.kind() {
                 HelperKind::Player => {
@@ -148,7 +152,22 @@ impl CutsceneDialogue {
                             .collect();
                         var_name = format!("npc_{p_id:02}_{}", npc_name_key);
                         participant_to_var.insert(participant.id(), var_name.clone());
-                        extra = format!("EventNPC {} ({:?})", var_name, help_obj);
+                        participant_to_id.insert(participant.id(), help_obj.base_id());
+                        extra = format!(
+                            "{} {{id: {} }} | {} ({:?})",
+                            npc_name,
+                            help_obj.base_id(),
+                            var_name,
+                            help_obj
+                        );
+                        npc_list.push(extra);
+                        let lookup = format!("{}|{}", npc_name, help_obj.base_id());
+                        if name_set.contains(&npc_name) && !name_id_set.contains(&lookup) {
+                            similar_set.insert(npc_name.clone());
+                        } else {
+                            name_set.insert(npc_name.clone());
+                            name_id_set.insert(lookup);
+                        }
                     } else {
                         let var_name = format!("npc_{p_id:02}");
                         participant_to_var.insert(participant.id(), var_name.clone());
@@ -158,26 +177,32 @@ impl CutsceneDialogue {
                             help_obj.base_id(),
                             help_obj
                         );
+                        other_list.push(extra);
                     }
                 }
                 HelperKind::Weapon => {
                     var_name = format!("weapon_{p_id:02}_{p_id:02}");
                     participant_to_var.insert(participant.id(), var_name.clone());
                     extra = format!("Weapon {} {:?}", var_name, help_obj.weapon());
+                    other_list.push(extra);
                 }
                 HelperKind::None => {
                     var_name = format!("obj_{p_id:02}_{p_id:02}");
                     participant_to_var.insert(participant.id(), var_name.clone());
                     extra = format!("None {} ({:?})", var_name, help_obj);
+                    other_list.push(extra);
                 }
                 _ => {
                     var_name = format!("obj_{p_id:02}_{p_id:02}");
                     participant_to_var.insert(participant.id(), var_name.clone());
                     extra = format!("Unk {} {:?}", var_name, participant.data());
+                    other_list.push(extra);
                 }
             }
-            var_list.push(extra);
         }
+        name_set.clear();
+        npc_list.sort();
+        other_list.sort();
         let regex_dialogue_alt_speaker = Regex::new(r"^\(-([^-]+)-\).*$")?;
         let mut temp_info_list = Vec::new();
         for node in self
@@ -266,9 +291,24 @@ impl CutsceneDialogue {
                                     if final_dialogue_line.trim() == "" {
                                         final_dialogue_line = "<voiced line>".to_string();
                                     }
+                                    let disambiguation_str = if similar_set.contains(&final_speaker)
+                                    {
+                                        format!(
+                                            "<!-- {}, {} -->\n",
+                                            final_speaker,
+                                            participant_to_id
+                                                .get(&actor.participant())
+                                                .unwrap_or(&0)
+                                        )
+                                    } else {
+                                        String::new()
+                                    };
                                     dialogue_str = format!(
-                                        "{}{}: {}",
-                                        final_speaker, alt_name_speaker, final_dialogue_line
+                                        "{}{}{}: {}",
+                                        disambiguation_str,
+                                        final_speaker,
+                                        alt_name_speaker,
+                                        final_dialogue_line
                                     );
                                 }
                             }
@@ -925,8 +965,11 @@ impl CutsceneDialogue {
         let mut out_list: Vec<String> = Vec::new();
         if info_list.len() > 0 {
             if detail_level == DetailLevel::FullScript {
-                out_list.push("Vars:".to_string());
-                out_list.extend(var_list);
+                out_list.push("Speakers:".to_string());
+                out_list.extend(npc_list);
+                out_list.push("\n".to_string());
+                out_list.push("Other:".to_string());
+                out_list.extend(other_list);
             }
             out_list.extend(info_list);
         }

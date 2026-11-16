@@ -474,7 +474,7 @@ impl Database {
     }
 
     pub fn get_bgm_link(&self, index: i32) -> Result<Option<String>> {
-        if SONG_LOOKUP.contains_key(&index){
+        if SONG_LOOKUP.contains_key(&index) {
             return Ok(Some(SONG_LOOKUP[&index].to_string()));
         }
         let query_quest = self
