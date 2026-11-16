@@ -164,10 +164,11 @@ fn print_quest(
     output.push_str("==Steps==\n");
     for i in 0..24 {
         let todo_tag = format!("TEXT_{}_TODO_{i:02}", quest.quest_id.to_uppercase());
-        if let Some(todo_line) = dialogue_map.get(&todo_tag) {
-            if todo_line == "" {
+        if let Some(todo_line_temp) = dialogue_map.get(&todo_tag) {
+            if todo_line_temp == "" {
                 break;
             } else {
+                let todo_line = &todo_line_temp.replace("<br>", "");
                 if let Some(cap_task) = REGEX_MULTI.captures(todo_line) {
                     let cap_task_end = match cap_task.name("rest") {
                         Some(r) => r.as_str(),
