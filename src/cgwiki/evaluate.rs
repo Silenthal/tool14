@@ -1,5 +1,5 @@
 use crate::cgwiki::{
-    convert_value, formatter::format_sestring, input::Input, state::CGWState, writer::CGWikiWriter,
+    convert_value, formatter::format_sestring, state::CGWState, writer::CGWikiWriter,
 };
 use ironworks::sestring::{Error as SeStringError, Expression, SeString, format::Value};
 use time::OffsetDateTime;

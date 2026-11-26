@@ -1,7 +1,7 @@
 use anyhow::Result;
 use rusqlite::Row;
 
-use crate::database::Database;
+use crate::{database::Database, model::name_reference::NameReference};
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct TodoParam {
@@ -22,8 +22,8 @@ impl TodoParam {
             }
             let todo_s = database
                 .get_level_ref(location)?
-                .unwrap_or(location.to_string());
-            location_list.push(todo_s);
+                .unwrap_or(NameReference::name_only(location.to_string()));
+            location_list.push(todo_s.name.clone());
         }
         Ok(TodoParam {
             location_ids: location_list,

@@ -11,6 +11,7 @@ use crate::{
         cutscene_dialogue::CutsceneDialogue,
         item_detail::ItemDetail,
         lua_value::{LuaFunction, LuaValue},
+        name_reference::NameReference,
         quest::Quest,
         replace_result::ReplaceResult,
     },
@@ -24,10 +25,11 @@ struct State<'a> {
     excel: &'a Excel,
     quest: &'a Quest,
     database: &'a Database,
+    detail_level: DetailLevel,
     player_var: String,
-    target_var: String,
-    listener_key_to_name: HashMap<String, String>,
-    var_to_name: HashMap<String, String>,
+    target_var: NameReference,
+    listener_key_to_name: HashMap<String, NameReference>,
+    var_to_name: HashMap<String, NameReference>,
     self_var_map: HashMap<String, LuaValue>,
     local_var_map: HashMap<String, LuaValue>,
 }
@@ -266,14 +268,15 @@ pub fn process(
         excel,
         quest,
         database,
+        detail_level,
         player_var: String::new(),
-        target_var: String::new(),
+        target_var: NameReference::blank(),
         listener_key_to_name: HashMap::new(),
         var_to_name: HashMap::new(),
         self_var_map: HashMap::new(),
         local_var_map: HashMap::new(),
     };
-    let mut target_name: Option<&String> = None;
+    let mut target_name: Option<NameReference> = None;
     let mut clear_target_name = false;
     let mut skip_to_end = false;
     let mut trim_after = false;
@@ -289,16 +292,16 @@ pub fn process(
     let mut temp_item_list: Vec<ItemDetail> = Vec::new();
     let mut temp_text_list = Vec::new();
 
-    if quest.listener_start != "" {
+    if quest.listener_start.name != "" {
         state.listener_key_to_name.insert(
-            name_to_name_key(&quest.listener_start),
+            name_to_name_key(&quest.listener_start.name),
             quest.listener_start.clone(),
         );
-        target_name = Some(&quest.listener_start);
+        target_name = Some(quest.listener_start.clone());
     }
-    if quest.listener_end != "" {
+    if quest.listener_end.name != "" {
         state.listener_key_to_name.insert(
-            name_to_name_key(&quest.listener_end),
+            name_to_name_key(&quest.listener_end.name),
             quest.listener_end.clone(),
         );
     }
@@ -306,7 +309,7 @@ pub fn process(
         if listener.display != "" {
             state.listener_key_to_name.insert(
                 name_to_name_key(&listener.display),
-                listener.display.clone(),
+                NameReference::new(listener.display.clone(), listener.id),
             );
         }
     }
@@ -353,7 +356,7 @@ pub fn process(
             item_listener_id = if let Ok(i) = listener_id_s.parse::<i32>() {
                 i
             } else if let Some(LuaValue::Integer(it)) =
-                get_self_var_value(&state, &Some(listener_id_s.to_string()), None)
+                get_self_var_value(&state, Some(&listener_id_s.to_string()), None)
             {
                 it
             } else {
@@ -368,7 +371,7 @@ pub fn process(
             let item_name_index = if let Ok(i) = item_name_s.parse::<i32>() {
                 i
             } else if let Some(LuaValue::Integer(it)) =
-                get_self_var_value(&state, &Some(item_name_s.to_string()), None)
+                get_self_var_value(&state, Some(&item_name_s.to_string()), None)
             {
                 it
             } else {
@@ -441,7 +444,7 @@ pub fn process(
             if skip_to_end {
                 skip_to_end = false;
             } else {
-                if detail_level != DetailLevel::NoScript {
+                if state.detail_level != DetailLevel::NoScript {
                     output.script.push(line.clone());
                 }
                 output.script.push(String::new());
@@ -455,7 +458,7 @@ pub fn process(
             if inside_quest_block {
                 inside_quest_block = false;
                 inside_quest_block_assign = false;
-                if detail_level == DetailLevel::NoScript {
+                if state.detail_level == DetailLevel::NoScript {
                     output.script.push("---".to_string());
                     continue;
                 }
@@ -471,7 +474,9 @@ pub fn process(
             }
             if let Some(cap) = regex_top_level.captures(line) {
                 let (_, [var, _]) = cap.extract();
-                if detail_level != DetailLevel::FullScript && FUNCTION_SKIP_LOOKUP.contains(var) {
+                if state.detail_level != DetailLevel::FullScript
+                    && FUNCTION_SKIP_LOOKUP.contains(var)
+                {
                     skip_to_end = true;
                     continue;
                 }
@@ -482,11 +487,11 @@ pub fn process(
                         state.player_var = player_var.clone();
                     }
                     if let Some(target_var) = func.args.get(2) {
-                        state.target_var = target_var.clone();
+                        state.target_var = NameReference::new(target_var.clone(), 0);
                     }
                 }
             }
-            if detail_level != DetailLevel::NoScript {
+            if state.detail_level != DetailLevel::NoScript {
                 output.script.push(line.clone());
             }
             continue;
@@ -586,9 +591,11 @@ pub fn process(
                     let var = variable_list.get(index).unwrap().clone();
                     let val = value_list.get(index).unwrap().clone();
                     if val == "target"
-                        && let Some(n) = target_name
+                        && let Some(n) = &target_name
                     {
-                        state.local_var_map.insert(var, LuaValue::String(n.clone()));
+                        state
+                            .local_var_map
+                            .insert(var, LuaValue::NameReference(n.clone()));
                     } else if let Some(lv) = eval_func(database, &state, &val, None)? {
                         if inside_quest_block && inside_quest_block_assign {
                             let a = state.local_var_map.get(&var);
@@ -662,7 +669,7 @@ pub fn process(
                         let mut arg_list = arg_list_ls.into_iter();
                         let _ = arg_list.next(); // player
                         let _ = arg_list.next(); // target
-                        let dialogue_key_opt = get_self_var_name(&arg_list.next()); // actual line
+                        let dialogue_key_opt = get_self_var_name(arg_list.next().as_ref()); // actual line
                         let _ = arg_list.next(); // true to close dialog box
                         let _ = arg_list.next(); // design
                         let _ = arg_list.next(); // action
@@ -674,22 +681,23 @@ pub fn process(
                             input.add_local_parameter(param_num, Value::String(next.clone()));
                             param_num += 1;
                         }
-                        // let local_dialogue_args: Vec<String> = arg_list.collect();
-                        if let Some(speaker_key) = get_id(&dialogue_key_opt) {
-                            let mut final_speaker = speaker_key.clone();
+                        if let Some(speaker_key) =
+                            dialogue_key_to_speaker(dialogue_key_opt.as_ref())
+                        {
+                            let mut final_speaker = NameReference::name_only(speaker_key.clone());
                             let mut alt_name_speaker = String::new();
                             if let Some(LuaValue::String(mut final_dialogue_line)) =
-                                get_self_var_value(&state, &dialogue_key_opt, Some(&input))
+                                get_self_var_value(&state, dialogue_key_opt.as_ref(), Some(&input))
                             {
                                 // If this is the *first* talk, it could be from the quest assigner
-                                if var_caller == state.target_var
-                                    && let Some(name_ref) = target_name
+                                if var_caller == state.target_var.name
+                                    && let Some(name_ref) = &target_name
                                 {
                                     final_speaker = name_ref.clone();
                                     clear_target_name = true;
                                 }
                                 // If var was just assigned a string by bind/create char at some point, use that name
-                                else if let Some(LuaValue::String(x)) =
+                                else if let Some(LuaValue::NameReference(x)) =
                                     state.local_var_map.get(var_caller)
                                 {
                                     state.var_to_name.insert(var_caller.to_string(), x.clone());
@@ -703,14 +711,21 @@ pub fn process(
                                 else if let Some(speaker) =
                                     find_closest_name(&mut state, &speaker_key, 2)
                                 {
-                                    if var_caller != state.target_var {
+                                    if var_caller != state.target_var.name {
                                         state
                                             .var_to_name
                                             .insert(var_caller.to_string(), speaker.clone());
                                     }
                                     final_speaker = speaker;
-                                } else if let Some(speaker) = NAME_LOOKUP.get(&speaker_key) {
-                                    final_speaker = speaker.clone();
+                                } else if let Some(speaker_full) = NAME_LOOKUP.get(&speaker_key) {
+                                    if let Some(speaker) = state
+                                        .listener_key_to_name
+                                        .get(&name_to_name_key(speaker_full))
+                                    {
+                                        final_speaker = speaker.clone();
+                                    } else {
+                                        final_speaker = speaker_full.into();
+                                    }
                                 }
                                 if let Some(caps) =
                                     regex_dialogue_alt_speaker.captures(&final_dialogue_line)
@@ -722,12 +737,12 @@ pub fn process(
                                         .unwrap_or(&final_dialogue_line)
                                         .to_string();
                                 }
-                                if final_speaker == "SYSTEM" && alt_name_speaker != "" {
-                                    final_speaker = "x".to_string();
+                                if final_speaker.name == "SYSTEM" && alt_name_speaker != "" {
+                                    final_speaker = "x".into();
                                 }
-                                trim_after = detail_level != DetailLevel::FullScript;
-                                let prefix = if detail_level == DetailLevel::FullScript {
-                                    format!("{}\n", cap[0].to_string())
+                                trim_after = state.detail_level != DetailLevel::FullScript;
+                                let prefix = if state.detail_level == DetailLevel::FullScript {
+                                    format!("{}\n\n{}", cap[0].to_string(), final_speaker.get_reference_prefix())
                                 } else {
                                     String::new()
                                 };
@@ -735,7 +750,7 @@ pub fn process(
                                     "{final_speaker}{alt_name_speaker}: {final_dialogue_line}"
                                 );
                                 temp_dialogue_line = dialogue_line.clone();
-                                format!("{prefix}\n{dialogue_line}\n")
+                                format!("{prefix}{dialogue_line}\n")
                             } else {
                                 cap[0].to_string()
                             }
@@ -747,7 +762,7 @@ pub fn process(
                         let mut arg_list = arg_list_ls.into_iter();
                         let _ = arg_list.next(); // player
                         let _ = arg_list.next(); // target
-                        let dialogue_key_opt = get_self_var_name(&arg_list.next()); // actual line
+                        let dialogue_key_opt = get_self_var_name(arg_list.next().as_ref()); // actual line
                         let _ = arg_list.next(); // design
                         let _ = arg_list.next(); // action
                         let _ = arg_list.next(); // lip 1
@@ -759,42 +774,51 @@ pub fn process(
                             param_num += 1;
                         }
                         // let local_dialogue_args: Vec<String> = arg_list.collect();
-                        if let Some(speaker_key) = get_id(&dialogue_key_opt) {
-                            let mut final_speaker = speaker_key.clone();
+                        if let Some(speaker_key) =
+                            dialogue_key_to_speaker(dialogue_key_opt.as_ref())
+                        {
+                            let mut final_speaker = NameReference::name_only(speaker_key.clone());
                             let mut alt_name_speaker = String::new();
                             if let Some(LuaValue::String(mut final_dialogue_line)) =
-                                get_self_var_value(&state, &dialogue_key_opt, Some(&input))
+                                get_self_var_value(&state, dialogue_key_opt.as_ref(), Some(&input))
                             {
                                 // If this is the *first* talk, it could be from the quest assigner
-                                if var_caller == state.target_var
-                                    && let Some(name_ref) = target_name
+                                if var_caller == state.target_var.name
+                                    && let Some(name_ref) = &target_name
                                 {
                                     final_speaker = name_ref.clone();
                                     clear_target_name = true;
                                 }
-                                // If var was assigned as the listener before, use that name
-                                else if let Some(speaker) = state.var_to_name.get(var_caller) {
-                                    final_speaker = speaker.clone();
-                                }
                                 // If var was just assigned a string by bind/create char at some point, use that name
-                                else if let Some(LuaValue::String(x)) =
+                                else if let Some(LuaValue::NameReference(x)) =
                                     state.local_var_map.get(var_caller)
                                 {
                                     state.var_to_name.insert(var_caller.to_string(), x.clone());
                                     final_speaker = x.clone();
                                 }
+                                // If var was assigned as the listener before, use that name
+                                else if let Some(speaker) = state.var_to_name.get(var_caller) {
+                                    final_speaker = speaker.clone();
+                                }
                                 // If var is somewhere in the listener name list, use that name
                                 else if let Some(speaker) =
                                     find_closest_name(&mut state, &speaker_key, 2)
                                 {
-                                    if var_caller != state.target_var {
+                                    if var_caller != state.target_var.name {
                                         state
                                             .var_to_name
                                             .insert(var_caller.to_string(), speaker.clone());
                                     }
                                     final_speaker = speaker;
-                                } else if let Some(speaker) = NAME_LOOKUP.get(&speaker_key) {
-                                    final_speaker = speaker.clone();
+                                } else if let Some(speaker_full) = NAME_LOOKUP.get(&speaker_key) {
+                                    if let Some(speaker) = state
+                                        .listener_key_to_name
+                                        .get(&name_to_name_key(speaker_full))
+                                    {
+                                        final_speaker = speaker.clone();
+                                    } else {
+                                        final_speaker = speaker_full.into();
+                                    }
                                 }
                                 if let Some(caps) =
                                     regex_dialogue_alt_speaker.captures(&final_dialogue_line)
@@ -806,12 +830,12 @@ pub fn process(
                                         .unwrap_or(&final_dialogue_line)
                                         .to_string();
                                 }
-                                if final_speaker == "SYSTEM" && alt_name_speaker != "" {
-                                    final_speaker = "x".to_string();
+                                if final_speaker.name == "SYSTEM" && alt_name_speaker != "" {
+                                    final_speaker = "x".into();
                                 }
-                                trim_after = detail_level != DetailLevel::FullScript;
-                                let prefix = if detail_level == DetailLevel::FullScript {
-                                    format!("{}\n", cap[0].to_string())
+                                trim_after = state.detail_level != DetailLevel::FullScript;
+                                let prefix = if state.detail_level == DetailLevel::FullScript {
+                                    format!("{}\n\n{}", cap[0].to_string(), final_speaker.get_reference_prefix())
                                 } else {
                                     String::new()
                                 };
@@ -819,7 +843,7 @@ pub fn process(
                                     "{final_speaker}{alt_name_speaker}: {final_dialogue_line}"
                                 );
                                 temp_dialogue_line = dialogue_line.clone();
-                                format!("{prefix}\n{dialogue_line}\n")
+                                format!("{prefix}{dialogue_line}\n")
                             } else {
                                 cap[0].to_string()
                             }
@@ -830,7 +854,7 @@ pub fn process(
                     "ShortTalk" => {
                         let mut arg_list = arg_list_ls.into_iter();
                         let _ = arg_list.next(); // target
-                        let dialogue_key_opt = get_self_var_name(&arg_list.next()); // actual line
+                        let dialogue_key_opt = get_self_var_name(arg_list.next().as_ref()); // actual line
                         let _ = arg_list.next(); // design
                         let _ = arg_list.next(); // action
                         let _ = arg_list.next(); // time
@@ -841,42 +865,51 @@ pub fn process(
                             param_num += 1;
                         }
                         // let local_dialogue_args: Vec<String> = arg_list.collect();
-                        if let Some(speaker_key) = get_id(&dialogue_key_opt) {
-                            let mut final_speaker = speaker_key.clone();
+                        if let Some(speaker_key) =
+                            dialogue_key_to_speaker(dialogue_key_opt.as_ref())
+                        {
+                            let mut final_speaker = NameReference::name_only(speaker_key.clone());
                             let mut alt_name_speaker = String::new();
                             if let Some(LuaValue::String(mut final_dialogue_line)) =
-                                get_self_var_value(&state, &dialogue_key_opt, Some(&input))
+                                get_self_var_value(&state, dialogue_key_opt.as_ref(), Some(&input))
                             {
                                 // If this is the *first* talk, it could be from the quest assigner
-                                if var_caller == state.target_var
-                                    && let Some(name_ref) = target_name
+                                if var_caller == state.target_var.name
+                                    && let Some(name_ref) = &target_name
                                 {
                                     final_speaker = name_ref.clone();
                                     clear_target_name = true;
                                 }
-                                // If var was assigned as the listener before, use that name
-                                else if let Some(speaker) = state.var_to_name.get(var_caller) {
-                                    final_speaker = speaker.clone();
-                                }
                                 // If var was just assigned a string by bind/create char at some point, use that name
-                                else if let Some(LuaValue::String(x)) =
+                                else if let Some(LuaValue::NameReference(x)) =
                                     state.local_var_map.get(var_caller)
                                 {
                                     state.var_to_name.insert(var_caller.to_string(), x.clone());
                                     final_speaker = x.clone();
                                 }
+                                // If var was assigned as the listener before, use that name
+                                else if let Some(speaker) = state.var_to_name.get(var_caller) {
+                                    final_speaker = speaker.clone();
+                                }
                                 // If var is somewhere in the listener name list, use that name
                                 else if let Some(speaker) =
                                     find_closest_name(&mut state, &speaker_key, 2)
                                 {
-                                    if var_caller != state.target_var {
+                                    if var_caller != state.target_var.name {
                                         state
                                             .var_to_name
                                             .insert(var_caller.to_string(), speaker.clone());
                                     }
                                     final_speaker = speaker;
-                                } else if let Some(speaker) = NAME_LOOKUP.get(&speaker_key) {
-                                    final_speaker = speaker.clone();
+                                } else if let Some(speaker_full) = NAME_LOOKUP.get(&speaker_key) {
+                                    if let Some(speaker) = state
+                                        .listener_key_to_name
+                                        .get(&name_to_name_key(speaker_full))
+                                    {
+                                        final_speaker = speaker.clone();
+                                    } else {
+                                        final_speaker = speaker_full.into();
+                                    }
                                 }
                                 if let Some(caps) =
                                     regex_dialogue_alt_speaker.captures(&final_dialogue_line)
@@ -888,12 +921,12 @@ pub fn process(
                                         .unwrap_or(&final_dialogue_line)
                                         .to_string();
                                 }
-                                if final_speaker == "SYSTEM" && alt_name_speaker != "" {
-                                    final_speaker = "x".to_string();
+                                if final_speaker.name == "SYSTEM" && alt_name_speaker != "" {
+                                    final_speaker = "x".into();
                                 }
-                                trim_after = detail_level != DetailLevel::FullScript;
-                                let prefix = if detail_level == DetailLevel::FullScript {
-                                    format!("{}\n", cap[0].to_string())
+                                trim_after = state.detail_level != DetailLevel::FullScript;
+                                let prefix = if state.detail_level == DetailLevel::FullScript {
+                                    format!("{}\n\n{}", cap[0].to_string(), final_speaker.get_reference_prefix())
                                 } else {
                                     String::new()
                                 };
@@ -901,7 +934,7 @@ pub fn process(
                                     "{final_speaker}{alt_name_speaker}: {final_dialogue_line}"
                                 );
                                 temp_dialogue_line = dialogue_line.clone();
-                                format!("{prefix}\n{dialogue_line}\n")
+                                format!("{prefix}{dialogue_line}\n")
                             } else {
                                 cap[0].to_string()
                             }
@@ -912,7 +945,7 @@ pub fn process(
                     "ShortTalkWithLineVoice" => {
                         let mut arg_list = arg_list_ls.into_iter();
                         let _ = arg_list.next(); // target
-                        let dialogue_key_opt = get_self_var_name(&arg_list.next()); // actual line
+                        let dialogue_key_opt = get_self_var_name(arg_list.next().as_ref()); // actual line
                         let _ = arg_list.next(); // design
                         let _ = arg_list.next();
                         let _ = arg_list.next();
@@ -924,42 +957,51 @@ pub fn process(
                             param_num += 1;
                         }
                         // let local_dialogue_args: Vec<String> = arg_list.collect();
-                        if let Some(speaker_key) = get_id(&dialogue_key_opt) {
-                            let mut final_speaker = speaker_key.clone();
+                        if let Some(speaker_key) =
+                            dialogue_key_to_speaker(dialogue_key_opt.as_ref())
+                        {
+                            let mut final_speaker = NameReference::name_only(speaker_key.clone());
                             let mut alt_name_speaker = String::new();
                             if let Some(LuaValue::String(mut final_dialogue_line)) =
-                                get_self_var_value(&state, &dialogue_key_opt, Some(&input))
+                                get_self_var_value(&state, dialogue_key_opt.as_ref(), Some(&input))
                             {
                                 // If this is the *first* talk, it could be from the quest assigner
-                                if var_caller == state.target_var
-                                    && let Some(name_ref) = target_name
+                                if var_caller == state.target_var.name
+                                    && let Some(name_ref) = &target_name
                                 {
                                     final_speaker = name_ref.clone();
                                     clear_target_name = true;
                                 }
-                                // If var was assigned as the listener before, use that name
-                                else if let Some(speaker) = state.var_to_name.get(var_caller) {
-                                    final_speaker = speaker.clone();
-                                }
                                 // If var was just assigned a string by bind/create char at some point, use that name
-                                else if let Some(LuaValue::String(x)) =
+                                else if let Some(LuaValue::NameReference(x)) =
                                     state.local_var_map.get(var_caller)
                                 {
                                     state.var_to_name.insert(var_caller.to_string(), x.clone());
                                     final_speaker = x.clone();
                                 }
+                                // If var was assigned as the listener before, use that name
+                                else if let Some(speaker) = state.var_to_name.get(var_caller) {
+                                    final_speaker = speaker.clone();
+                                }
                                 // If var is somewhere in the listener name list, use that name
                                 else if let Some(speaker) =
                                     find_closest_name(&mut state, &speaker_key, 2)
                                 {
-                                    if var_caller != state.target_var {
+                                    if var_caller != state.target_var.name {
                                         state
                                             .var_to_name
                                             .insert(var_caller.to_string(), speaker.clone());
                                     }
                                     final_speaker = speaker;
-                                } else if let Some(speaker) = NAME_LOOKUP.get(&speaker_key) {
-                                    final_speaker = speaker.clone();
+                                } else if let Some(speaker_full) = NAME_LOOKUP.get(&speaker_key) {
+                                    if let Some(speaker) = state
+                                        .listener_key_to_name
+                                        .get(&name_to_name_key(speaker_full))
+                                    {
+                                        final_speaker = speaker.clone();
+                                    } else {
+                                        final_speaker = speaker_full.into();
+                                    }
                                 }
                                 if let Some(caps) =
                                     regex_dialogue_alt_speaker.captures(&final_dialogue_line)
@@ -971,12 +1013,12 @@ pub fn process(
                                         .unwrap_or(&final_dialogue_line)
                                         .to_string();
                                 }
-                                if final_speaker == "SYSTEM" && alt_name_speaker != "" {
-                                    final_speaker = "x".to_string();
+                                if final_speaker.name == "SYSTEM" && alt_name_speaker != "" {
+                                    final_speaker = "x".into();
                                 }
-                                trim_after = detail_level != DetailLevel::FullScript;
-                                let prefix = if detail_level == DetailLevel::FullScript {
-                                    format!("{}\n", cap[0].to_string())
+                                trim_after = state.detail_level != DetailLevel::FullScript;
+                                let prefix = if state.detail_level == DetailLevel::FullScript {
+                                    format!("{}\n\n{}", cap[0].to_string(), final_speaker.get_reference_prefix())
                                 } else {
                                     String::new()
                                 };
@@ -984,7 +1026,7 @@ pub fn process(
                                     "{final_speaker}{alt_name_speaker}: {final_dialogue_line}"
                                 );
                                 temp_dialogue_line = dialogue_line.clone();
-                                format!("{prefix}\n{dialogue_line}\n")
+                                format!("{prefix}{dialogue_line}\n")
                             } else {
                                 cap[0].to_string()
                             }
@@ -995,7 +1037,7 @@ pub fn process(
                     "BalloonTalk" => {
                         let mut arg_list = arg_list_ls.into_iter();
                         let _ = arg_list.next(); // player
-                        let dialogue_key_opt = get_self_var_name(&arg_list.next()); // actual line
+                        let dialogue_key_opt = get_self_var_name(arg_list.next().as_ref()); // actual line
                         let _ = arg_list.next(); // time
                         let mut input = Input::new();
                         let mut param_num = 1;
@@ -1004,42 +1046,51 @@ pub fn process(
                             param_num += 1;
                         }
                         // let local_dialogue_args: Vec<String> = arg_list.collect();
-                        if let Some(speaker_key) = get_id(&dialogue_key_opt) {
-                            let mut final_speaker = speaker_key.clone();
+                        if let Some(speaker_key) =
+                            dialogue_key_to_speaker(dialogue_key_opt.as_ref())
+                        {
+                            let mut final_speaker = NameReference::name_only(speaker_key.clone());
                             let mut alt_name_speaker = String::new();
                             if let Some(LuaValue::String(mut final_dialogue_line)) =
-                                get_self_var_value(&state, &dialogue_key_opt, Some(&input))
+                                get_self_var_value(&state, dialogue_key_opt.as_ref(), Some(&input))
                             {
                                 // If this is the *first* talk, it could be from the quest assigner
-                                if var_caller == state.target_var
-                                    && let Some(name_ref) = target_name
+                                if var_caller == state.target_var.name
+                                    && let Some(name_ref) = &target_name
                                 {
                                     final_speaker = name_ref.clone();
                                     clear_target_name = true;
                                 }
-                                // If var was assigned as the listener before, use that name
-                                else if let Some(speaker) = state.var_to_name.get(var_caller) {
-                                    final_speaker = speaker.clone();
-                                }
                                 // If var was just assigned a string by bind/create char at some point, use that name
-                                else if let Some(LuaValue::String(x)) =
+                                else if let Some(LuaValue::NameReference(x)) =
                                     state.local_var_map.get(var_caller)
                                 {
                                     state.var_to_name.insert(var_caller.to_string(), x.clone());
                                     final_speaker = x.clone();
                                 }
+                                // If var was assigned as the listener before, use that name
+                                else if let Some(speaker) = state.var_to_name.get(var_caller) {
+                                    final_speaker = speaker.clone();
+                                }
                                 // If var is somewhere in the listener name list, use that name
                                 else if let Some(speaker) =
                                     find_closest_name(&mut state, &speaker_key, 2)
                                 {
-                                    if var_caller != state.target_var {
+                                    if var_caller != state.target_var.name {
                                         state
                                             .var_to_name
                                             .insert(var_caller.to_string(), speaker.clone());
                                     }
                                     final_speaker = speaker;
-                                } else if let Some(speaker) = NAME_LOOKUP.get(&speaker_key) {
-                                    final_speaker = speaker.clone();
+                                } else if let Some(speaker_full) = NAME_LOOKUP.get(&speaker_key) {
+                                    if let Some(speaker) = state
+                                        .listener_key_to_name
+                                        .get(&name_to_name_key(speaker_full))
+                                    {
+                                        final_speaker = speaker.clone();
+                                    } else {
+                                        final_speaker = speaker_full.into();
+                                    }
                                 }
                                 if let Some(caps) =
                                     regex_dialogue_alt_speaker.captures(&final_dialogue_line)
@@ -1051,12 +1102,12 @@ pub fn process(
                                         .unwrap_or(&final_dialogue_line)
                                         .to_string();
                                 }
-                                if final_speaker == "SYSTEM" && alt_name_speaker != "" {
-                                    final_speaker = "x".to_string();
+                                if final_speaker.name == "SYSTEM" && alt_name_speaker != "" {
+                                    final_speaker = "x".into();
                                 }
-                                trim_after = detail_level != DetailLevel::FullScript;
-                                let prefix = if detail_level == DetailLevel::FullScript {
-                                    format!("{}\n", cap[0].to_string())
+                                trim_after = state.detail_level != DetailLevel::FullScript;
+                                let prefix = if state.detail_level == DetailLevel::FullScript {
+                                    format!("{}\n\n{}", cap[0].to_string(), final_speaker.get_reference_prefix())
                                 } else {
                                     String::new()
                                 };
@@ -1064,7 +1115,7 @@ pub fn process(
                                     "{final_speaker}{alt_name_speaker}: {final_dialogue_line}"
                                 );
                                 temp_dialogue_line = dialogue_line.clone();
-                                format!("{prefix}\n{dialogue_line}\n")
+                                format!("{prefix}{dialogue_line}\n")
                             } else {
                                 cap[0].to_string()
                             }
@@ -1074,7 +1125,7 @@ pub fn process(
                     }
                     "SystemTalk" => {
                         let mut arg_list = arg_list_ls.into_iter();
-                        let dialogue_key_opt = get_self_var_name(&arg_list.next()); // actual line
+                        let dialogue_key_opt = get_self_var_name(arg_list.next().as_ref()); // actual line
                         let _ = arg_list.next(); // true to close dialog box
                         let mut input = Input::new();
                         let mut param_num = 1;
@@ -1095,14 +1146,14 @@ pub fn process(
                             input.add_local_parameter(param_num, Value::String(next.clone()));
                             param_num += 1;
                         }
-                        if let Some(_) = get_id(&dialogue_key_opt) {
+                        if let Some(_) = dialogue_key_to_speaker(dialogue_key_opt.as_ref()) {
                             let Some(LuaValue::String(final_dialogue_line)) =
-                                get_self_var_value(&state, &dialogue_key_opt, Some(&input))
+                                get_self_var_value(&state, dialogue_key_opt.as_ref(), Some(&input))
                             else {
                                 return cap[0].to_string();
                             };
-                            trim_after = detail_level != DetailLevel::FullScript;
-                            let prefix = if detail_level == DetailLevel::FullScript {
+                            trim_after = state.detail_level != DetailLevel::FullScript;
+                            let prefix = if state.detail_level == DetailLevel::FullScript {
                                 format!("{}\n", cap[0].to_string())
                             } else {
                                 String::new()
@@ -1116,7 +1167,7 @@ pub fn process(
                     }
                     "Menu" | "GimmickMenu" | "ResultMenu" => {
                         let mut arg_list = arg_list_ls.into_iter();
-                        let question_opt = get_self_var_name(&arg_list.next()); // actual line
+                        let question_opt = get_self_var_name(arg_list.next().as_ref()); // actual line
                         let final_dialogue_line: String;
                         let Ok(Some(LuaValue::String(question))) =
                             eval_func(&database, &state, &question_opt.unwrap(), None)
@@ -1125,9 +1176,8 @@ pub fn process(
                         };
                         let mut line_list = vec![format!("Question: {question}")];
                         for answers in arg_list {
-                            if let Some(answer_key) = get_self_var_name(&Some(answers)) {
-                                let lookup =
-                                    get_self_var_value(&state, &Some(answer_key.clone()), None);
+                            if let Some(answer_key) = get_self_var_name(Some(&answers)) {
+                                let lookup = get_self_var_value(&state, Some(&answer_key), None);
                                 if let Some(LuaValue::String(answer_s)) = lookup {
                                     line_list.push(format!("> {answer_s}"));
                                 }
@@ -1140,10 +1190,10 @@ pub fn process(
                     }
                     "YesNo" => {
                         let mut arg_list = arg_list_ls.into_iter();
-                        let question_opt = get_self_var_name(&arg_list.next()); // actual line
+                        let question_opt = get_self_var_name(arg_list.next().as_ref()); // actual line
                         let final_dialogue_line: String;
                         let Some(LuaValue::String(question)) =
-                            get_self_var_value(&state, &question_opt, None)
+                            get_self_var_value(&state, question_opt.as_ref(), None)
                         else {
                             return cap[0].to_string();
                         };
@@ -1155,12 +1205,13 @@ pub fn process(
                         // Note: only works for below 200 - tables InstanceContent and InstanceContentTextData have text with no NPCs attached
                         inside_yesno_block = true;
                         let mut arg_list = arg_list_ls.into_iter();
-                        let question_opt = get_self_var_value(&state, &arg_list.next(), None);
+                        let key_opt = arg_list.next();
+                        let question_opt = get_self_var_value(&state, key_opt.as_ref(), None);
                         if let Some(LuaValue::Integer(i)) = &question_opt
                             && let Some(qb) = database.get_quest_battle(*i).ok().flatten()
                         {
                             let mut temp = Vec::new();
-                            if detail_level != DetailLevel::NoScript {
+                            if state.detail_level != DetailLevel::NoScript {
                                 temp.push(cap[0].to_string());
                             }
                             let mut paths = Vec::new();
@@ -1189,7 +1240,7 @@ pub fn process(
                                     excel,
                                     database,
                                     &cut_path,
-                                    detail_level,
+                                    state.detail_level,
                                     &Vec::new(),
                                 ) else {
                                     continue;
@@ -1207,7 +1258,8 @@ pub fn process(
                     "PlayCutScene" => {
                         let ct = arg_list_ls.len();
                         let mut arg_list = arg_list_ls.into_iter();
-                        let log_key_opt = get_self_var_value(&state, &arg_list.next(), None);
+                        let key_opt = arg_list.next();
+                        let log_key_opt = get_self_var_value(&state, key_opt.as_ref(), None);
                         let Some(LuaValue::Integer(cut_index)) = log_key_opt else {
                             return cap[0].to_string();
                         };
@@ -1227,19 +1279,19 @@ pub fn process(
                             excel,
                             database,
                             cut_index,
-                            detail_level,
+                            state.detail_level,
                             &rest,
                         ) else {
                             return cap[0].to_string();
                         };
 
                         let mut dialogue_str = String::new();
-                        trim_after = detail_level != DetailLevel::FullScript;
+                        trim_after = state.detail_level != DetailLevel::FullScript;
                         if dialogue_list.len() > 0 {
                             dialogue_str = format!("\n{}\n", dialogue_list.join("\n"));
                         }
-                        let prefix = if detail_level == DetailLevel::FullScript
-                            || (detail_level != DetailLevel::NoScript && is_assign)
+                        let prefix = if state.detail_level == DetailLevel::FullScript
+                            || (state.detail_level != DetailLevel::NoScript && is_assign)
                         {
                             format!("{}\n", cap[0].to_string())
                         } else {
@@ -1261,7 +1313,7 @@ pub fn process(
                                 param_num += 1;
                             }
                         }
-                        let log_key_opt = get_self_var_value(&state, key, Some(&input));
+                        let log_key_opt = get_self_var_value(&state, key.as_ref(), Some(&input));
                         // let local_dialogue_args: Vec<String> = arg_list.collect();
                         let line_val = match log_key_opt {
                             Some(LuaValue::Integer(log_key)) => lookup_sheet_input(
@@ -1277,8 +1329,8 @@ pub fn process(
                         let Some(final_dialogue_line) = line_val else {
                             return cap[0].to_string();
                         };
-                        trim_after = detail_level != DetailLevel::FullScript;
-                        let prefix = if detail_level == DetailLevel::FullScript {
+                        trim_after = state.detail_level != DetailLevel::FullScript;
+                        let prefix = if state.detail_level == DetailLevel::FullScript {
                             format!("{}\n", cap[0].to_string())
                         } else {
                             String::new()
@@ -1295,7 +1347,7 @@ pub fn process(
                             inside_quest_block_assign = true;
                         }
                         if let Some(LuaValue::Integer(index)) =
-                            get_self_var_value(&state, &quest_link_opt, None)
+                            get_self_var_value(&state, quest_link_opt.as_ref(), None)
                             && let Ok(Some(quest_name)) = database.get_quest_name(index)
                         {
                             format!("{var_caller}:{func}(\"{}\")", quest_name)
@@ -1308,7 +1360,7 @@ pub fn process(
                         let mut i_list = Vec::new();
                         while let Some(item_link) = arg_list.next() {
                             if let Some(LuaValue::Integer(index)) =
-                                get_self_var_value(&state, &Some(item_link.clone()), None)
+                                get_self_var_value(&state, Some(&item_link), None)
                                 && let Ok(Some(item_name)) = database.get_item_name(index)
                             {
                                 i_list.push(format!("\"{item_name}\""));
@@ -1328,15 +1380,15 @@ pub fn process(
                     "PlayBGM" => {
                         let mut arg_list = arg_list_ls.into_iter();
                         let bgm_link_opt = arg_list.next();
-                        trim_after = detail_level != DetailLevel::FullScript;
-                        let prefix = if detail_level == DetailLevel::FullScript {
+                        trim_after = state.detail_level != DetailLevel::FullScript;
+                        let prefix = if state.detail_level == DetailLevel::FullScript {
                             format!("{}\n", cap[0].to_string())
                         } else {
                             String::new()
                         };
                         let bgm_name_final;
                         if let Some(LuaValue::Integer(index)) =
-                            get_self_var_value(&state, &bgm_link_opt, None)
+                            get_self_var_value(&state, bgm_link_opt.as_ref(), None)
                             && let Ok(Some(bgm_name)) = database.get_bgm_link(index)
                         {
                             bgm_name_final = bgm_name;
@@ -1347,7 +1399,7 @@ pub fn process(
                     }
                     "FadeIn" => {
                         inside_cutscene = true;
-                        let prefix = if detail_level == DetailLevel::FullScript {
+                        let prefix = if state.detail_level == DetailLevel::FullScript {
                             format!("{}\n", cap[0].to_string())
                         } else {
                             String::new()
@@ -1356,7 +1408,7 @@ pub fn process(
                         format!("{prefix}\n-cutscene start")
                     }
                     "FadeOut" => {
-                        let prefix = if detail_level == DetailLevel::FullScript {
+                        let prefix = if state.detail_level == DetailLevel::FullScript {
                             cap[0].to_string()
                         } else {
                             String::new()
@@ -1377,7 +1429,7 @@ pub fn process(
                         let complete_arg_opt = arg_list.next();
                         let mut suffix = String::new();
                         if let Some(LuaValue::Integer(index)) =
-                            get_self_var_value(&state, &complete_arg_opt, None)
+                            get_self_var_value(&state, complete_arg_opt.as_ref(), None)
                         {
                             suffix = match index {
                                 202 => ", society".to_string(),
@@ -1388,7 +1440,7 @@ pub fn process(
                                 _ => String::new(),
                             }
                         }
-                        let prefix = if detail_level == DetailLevel::FullScript {
+                        let prefix = if state.detail_level == DetailLevel::FullScript {
                             format!("{}\n", cap[0].to_string())
                         } else {
                             String::new()
@@ -1401,7 +1453,7 @@ pub fn process(
                         let complete_arg_opt = arg_list.next();
                         let mut suffix = String::new();
                         if let Some(LuaValue::Integer(index)) =
-                            get_self_var_value(&state, &complete_arg_opt, None)
+                            get_self_var_value(&state, complete_arg_opt.as_ref(), None)
                         {
                             suffix = match index {
                                 203 => ", society".to_string(),
@@ -1412,7 +1464,7 @@ pub fn process(
                                 _ => String::new(),
                             }
                         }
-                        let prefix = if detail_level == DetailLevel::FullScript {
+                        let prefix = if state.detail_level == DetailLevel::FullScript {
                             format!("{}\n", cap[0].to_string())
                         } else {
                             String::new()
@@ -1420,7 +1472,9 @@ pub fn process(
                         temp_dialogue_line = format!("-quest complete{suffix}");
                         format!("{prefix}\n-quest complete{suffix}")
                     }
-                    s if IGNORE_LOOKUP.contains(s) && detail_level != DetailLevel::FullScript => {
+                    s if IGNORE_LOOKUP.contains(s)
+                        && state.detail_level != DetailLevel::FullScript =>
+                    {
                         trim_after = true;
                         String::new()
                     }
@@ -1476,7 +1530,7 @@ pub fn process(
             }
         }
 
-        if detail_level == DetailLevel::NoScript {
+        if state.detail_level == DetailLevel::NoScript {
             temp_line = temp_dialogue_line;
         }
 
@@ -1487,7 +1541,7 @@ pub fn process(
     Ok(output)
 }
 
-pub fn get_id(input_opt: &Option<String>) -> Option<String> {
+pub fn dialogue_key_to_speaker(input_opt: Option<&String>) -> Option<String> {
     // TEXT_SUBWIL902_04780_NANANJI_000_002
     // TEXT, quest ID, quest number offset, and a name somewhere with the rest as numbers
     if let Some(input) = input_opt {
@@ -1507,7 +1561,7 @@ pub fn get_id(input_opt: &Option<String>) -> Option<String> {
     }
 }
 
-fn find_closest_name(state: &mut State, key_name: &str, threshold: usize) -> Option<String> {
+fn find_closest_name(state: &mut State, key_name: &str, threshold: usize) -> Option<NameReference> {
     let mut matched_name = None;
     let mut lowest = threshold;
     for (key, val) in &state.listener_key_to_name {
@@ -1562,17 +1616,16 @@ fn get_lua_val(val: &str) -> Option<LuaValue> {
     }
 }
 
-fn get_self_var_name(key: &Option<String>) -> Option<String> {
-    key.as_ref()
-        .and_then(|name| match name.strip_prefix("self.") {
-            Some(stripped) => Some(stripped.to_string()),
-            None => Some(name.clone()),
-        })
+fn get_self_var_name(key: Option<&String>) -> Option<String> {
+    key.and_then(|name| match name.strip_prefix("self.") {
+        Some(stripped) => Some(stripped.to_string()),
+        None => Some(name.clone()),
+    })
 }
 
 fn get_self_var_value(
     state: &State,
-    key_opt: &Option<String>,
+    key_opt: Option<&String>,
     input: Option<&Input>,
 ) -> Option<LuaValue> {
     if let Some(key) = get_self_var_name(key_opt) {
@@ -1615,7 +1668,9 @@ fn eval_func(
             && val_i < 2000000
             && let Ok(Some(listener)) = database.get_name_from_id(val_i)
         {
-            Ok(Some(LuaValue::String(listener)))
+            Ok(Some(LuaValue::NameReference(NameReference::new(
+                listener, val_i,
+            ))))
         } else {
             Ok(Some(LuaValue::Integer(val_i)))
         }
@@ -1664,12 +1719,12 @@ fn eval_func(
                     && let Ok(level_i) = level_link_s.parse::<i32>()
                     && let Some(npc_name) = database.get_level_ref(level_i)?
                 {
-                    return Ok(Some(LuaValue::String(npc_name)));
+                    return Ok(Some(LuaValue::NameReference(npc_name)));
                 } else if let Some(LuaValue::Integer(level_link_i)) =
-                    get_self_var_value(state, &level_link_opt, input)
+                    get_self_var_value(state, level_link_opt.as_ref(), input)
                     && let Some(npc_name) = database.get_level_ref(level_link_i)?
                 {
-                    Ok(Some(LuaValue::String(npc_name)))
+                    Ok(Some(LuaValue::NameReference(npc_name)))
                 } else {
                     Ok(None)
                 }
@@ -1680,12 +1735,16 @@ fn eval_func(
                     && let Ok(listener_i) = listener_link_s.parse::<i32>()
                     && let Some(npc_name) = database.get_name_from_id(listener_i)?
                 {
-                    Ok(Some(LuaValue::String(npc_name)))
+                    Ok(Some(LuaValue::NameReference(NameReference::new(
+                        npc_name, listener_i,
+                    ))))
                 } else if let Some(LuaValue::Integer(listener_i)) =
-                    get_self_var_value(state, &listener_link_opt, input)
+                    get_self_var_value(state, listener_link_opt.as_ref(), input)
                     && let Some(npc_name) = database.get_name_from_id(listener_i)?
                 {
-                    Ok(Some(LuaValue::String(npc_name.clone())))
+                    Ok(Some(LuaValue::NameReference(NameReference::new(
+                        npc_name, listener_i,
+                    ))))
                 } else {
                     Ok(None)
                 }
@@ -1693,14 +1752,16 @@ fn eval_func(
             _ if state.self_var_map.contains_key(func) => Ok(state.self_var_map.get(func).cloned()),
             _ => Ok(None),
         }
-    } else if let Some(v) = get_self_var_value(state, &Some(val.to_string()), input) {
+    } else if let Some(v) = get_self_var_value(state, Some(&val.to_string()), input) {
         if let LuaValue::Integer(val_i) = v {
             // Guess: if a number is in the range of a listener id, maybe it is a listener id
             if val_i >= 1000000
                 && val_i < 2000000
                 && let Ok(Some(listener)) = database.get_name_from_id(val_i)
             {
-                Ok(Some(LuaValue::String(listener)))
+                Ok(Some(LuaValue::NameReference(NameReference::new(
+                    listener, val_i,
+                ))))
             } else {
                 Ok(Some(LuaValue::Integer(val_i)))
             }

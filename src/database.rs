@@ -3,6 +3,7 @@ use std::{collections::HashMap, fs, path::PathBuf};
 
 use crate::cgwiki::input::Input;
 use crate::database_import;
+use crate::model::name_reference::NameReference;
 use crate::settings;
 use crate::utility::clean_quest_name;
 use anyhow::{Context, Result, anyhow};
@@ -69,7 +70,7 @@ impl Database {
         }
     }
 
-    pub fn get_level_ref(&self, id: i32) -> Result<Option<String>> {
+    pub fn get_level_ref(&self, id: i32) -> Result<Option<NameReference>> {
         let mut statement = self
             .conn
             .prepare_cached("SELECT Object,EventId,Type FROM Level WHERE RowId = ?")?;
@@ -85,13 +86,16 @@ impl Database {
                 6 => Ok(None), // ?
                 8 => Ok(self
                     .get_name_in_table("ENpcResident", "Singular", obj)?
-                    .map(|name| head_all(&name))),
+                    .map(|name| NameReference::new(head_all(&name), obj))),
                 9 => Ok(self
                     .get_name_in_table("BNpcName", "Singular", obj)?
-                    .map(|name| head_all(&name))),
+                    .map(|name| NameReference::new(head_all(&name), obj))),
                 12 => Ok(None), // Aetheryte references?
                 14 => Ok(None), // Gathering points
-                49 if obj == 5000000 => Ok(Some("BASE_ID_EVENT_RANGE".to_string())),
+                49 if obj == 5000000 => Ok(Some(NameReference::new(
+                    "BASE_ID_EVENT_RANGE".to_string(),
+                    obj,
+                ))),
                 _ => Ok(None),
             }
         } else {

@@ -7,7 +7,7 @@ pub fn head(input: &str) -> String {
 }
 
 pub fn head_all(input: &str) -> String {
-    let ignore = ["of", "the", "a"];
+    let ignore = ["of", "the", "a", "de"];
 
     input
         .split_whitespace()

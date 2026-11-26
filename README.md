@@ -5,7 +5,7 @@ This is a project that extracts scripts for FFXIV's quests and formats them to s
 ## Requirements
 
 - Git
-- Rust 1.99
+- Rust 1.100
 - A local installation of FFXIV
 
 ## Building from Source

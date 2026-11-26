@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crate::database::Database;
+use crate::model::name_reference::NameReference;
 use crate::utility::clean_quest_name;
 use crate::{
     model::{
@@ -20,8 +21,8 @@ pub struct Quest {
     pub section: String,
     pub required_job: String,
     pub required_level: i32,
-    pub listener_start: String,
-    pub listener_end: String,
+    pub listener_start: NameReference,
+    pub listener_end: NameReference,
     pub required_quests: Vec<String>,
     pub quest_params: HashMap<String, i32>,
     pub quest_listeners: Vec<QuestListenerParam>,
@@ -31,6 +32,26 @@ pub struct Quest {
 }
 
 impl Quest {
+    pub fn new() -> Result<Quest> {
+        Ok(Self {
+            number: 0,
+            quest_id: String::new(),
+            name: String::new(),
+            genre: String::new(),
+            category: String::new(),
+            section: String::new(),
+            required_job: String::new(),
+            required_level: 0,
+            listener_start: NameReference::blank(),
+            listener_end: NameReference::blank(),
+            required_quests: Vec::new(),
+            quest_params: HashMap::new(),
+            quest_listeners: Vec::new(),
+            quest_todo: Vec::new(),
+            quest_rewards: Vec::new(),
+            quest_option_rewards: Vec::new(),
+        })
+    }
     pub fn from_row(database: &Database, row: &Row) -> Result<Quest> {
         let required_job_int: i32 = row.get("ClassJobRequired")?;
         let mut temp_quest_name: String = row.get("Name")?;
@@ -44,7 +65,14 @@ impl Quest {
             );
         }
         let listener_start_id: i32 = row.get("IssuerStart")?;
+        let listener_start_name: String = database
+            .get_name_from_id(listener_start_id)?
+            .unwrap_or(format!("#{listener_start_id}"));
+
         let listener_end_id: i32 = row.get("TargetEnd")?;
+        let listener_end_name: String = database
+            .get_name_from_id(listener_end_id)?
+            .unwrap_or(format!("#{listener_end_id}"));
         let mut param_map = HashMap::new();
         for index in 0..50 {
             let ia = QuestParam::from_row(row, index)?;
@@ -129,12 +157,8 @@ impl Quest {
             section: row.get("SectionName").unwrap_or_default(),
             required_job,
             required_level: row.get("ClassJobLevel[0]")?,
-            listener_start: database
-                .get_name_from_id(listener_start_id)?
-                .unwrap_or(format!("#{listener_start_id}")),
-            listener_end: database
-                .get_name_from_id(listener_end_id)?
-                .unwrap_or(format!("#{listener_end_id}")),
+            listener_start: NameReference::new(listener_start_name, listener_start_id),
+            listener_end: NameReference::new(listener_end_name, listener_end_id),
             required_quests: req_quest_list,
             quest_params: param_map,
             quest_listeners: listener_params,

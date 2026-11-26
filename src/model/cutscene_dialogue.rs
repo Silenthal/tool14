@@ -18,14 +18,9 @@ use ironworks::{
 use regex::Regex;
 
 use crate::{
-    database::Database,
-    detail_level::DetailLevel,
-    model::{
-        camera_binding::create_target_list,
-        cutscene::cttl::{CTTL, TLCommand, TLCommandKind, TimelineItem},
-        cutscene_simple::CutsceneSimple,
-    },
-    replace::get_id,
+    database::Database, detail_level::DetailLevel, model::{
+        camera_binding::create_target_list, cutscene::cttl::{CTTL, TLCommand, TLCommandKind, TimelineItem}, cutscene_simple::CutsceneSimple, name_reference::NameReference,
+    }, replace::dialogue_key_to_speaker,
 };
 
 pub struct CutsceneDialogue {
@@ -93,7 +88,7 @@ impl CutsceneDialogue {
         else {
             return Err(anyhow!("No participants found"));
         };
-        let mut participant_to_speaker: HashMap<u32, String> = HashMap::new();
+        let mut participant_to_speaker: HashMap<u32, NameReference> = HashMap::new();
         let mut participant_to_var = HashMap::new();
         let mut participant_to_id = HashMap::new();
         for participant in participant_list
@@ -110,10 +105,10 @@ impl CutsceneDialogue {
                         {
                             participant_to_speaker
                                 .entry(participant.id())
-                                .or_insert(npc_name);
+                                .or_insert(NameReference::new(npc_name.clone(), help_obj.base_id().cast_signed()));
                         }
                     } else if help_obj.kind() == HelperKind::Player {
-                        participant_to_speaker.insert(participant.id(), "Player".to_string());
+                        participant_to_speaker.insert(participant.id(), NameReference::new("Player".to_string(), help_obj.base_id().cast_signed()));
                     }
                 }
                 _ => {}
@@ -271,8 +266,10 @@ impl CutsceneDialogue {
                                         .and_then(|s| Some(s.clone()))
                                     {
                                         Some(s) => s,
-                                        None => get_id(&Some(speaker_key.to_string()))
-                                            .unwrap_or_default(),
+                                        None => {
+                                            NameReference::name_only(dialogue_key_to_speaker(Some(&speaker_key.to_string()))
+                                                .unwrap_or_default())
+                                        }
                                     };
                                     let mut final_dialogue_line = speaker_val.clone();
                                     let mut alt_name_speaker = String::new();
@@ -280,7 +277,7 @@ impl CutsceneDialogue {
                                         regex_dialogue_alt_speaker.captures(&final_dialogue_line)
                                     {
                                         let (_, [alt_name]) = caps.extract();
-                                        if alt_name != final_speaker {
+                                        if alt_name != final_speaker.name {
                                             alt_name_speaker = format!("@{alt_name}");
                                         }
                                         final_dialogue_line = final_dialogue_line
@@ -291,15 +288,16 @@ impl CutsceneDialogue {
                                     if final_dialogue_line.trim() == "" {
                                         final_dialogue_line = "<voiced line>".to_string();
                                     }
-                                    let disambiguation_str = if similar_set.contains(&final_speaker)
+                                    let disambiguation_str = if detail_level == DetailLevel::FullScript
                                     {
-                                        format!(
-                                            "<!-- {}, {} -->\n",
-                                            final_speaker,
-                                            participant_to_id
-                                                .get(&actor.participant())
-                                                .unwrap_or(&0)
-                                        )
+                                        final_speaker.get_reference_prefix()
+                                        // format!(
+                                        //     "<!-- {}, {} -->\n",
+                                        //     final_speaker,
+                                        //     participant_to_id
+                                        //         .get(&actor.participant())
+                                        //         .unwrap_or(&0)
+                                        // )
                                     } else {
                                         String::new()
                                     };
