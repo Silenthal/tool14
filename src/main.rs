@@ -404,6 +404,7 @@ fn main() -> Result<()> {
     let mut quest_opt: Option<Quest> = None;
     let mut quest_list = Vec::new();
     let mut is_multiple = false;
+    let mut is_quit = false;
     let mut id_list = Vec::new();
 
     if let Some(arg_list) = &args.quest_id_file {
@@ -451,37 +452,51 @@ fn main() -> Result<()> {
         if quest_list.len() == 0 {
             println!("No quests found with the provided ID.");
             return Ok(());
-        } else if quest_list.len() > 1 {
+        } else if quest_list.len() == 1 {
+            quest_opt = database.get_quest(quest_list.get(0).unwrap().0)?;
+        } else {
             let mut opt_list = Vec::new();
             for (i, x) in quest_list.iter().take(10).enumerate() {
-                let listener = database.get_event_npc(x.2)?.unwrap_or_default();
-                if listener == "" {
-                    opt_list.push(format!("{i}) {} ({})", x.0, x.1));
+                let listener_desc = if let Some(listener_name) = database.get_event_npc(x.2)? {
+                    format!(", issued by {listener_name}")
                 } else {
-                    opt_list.push(format!("{i}) {} ({}), issued by {}", x.0, x.1, listener));
-                }
+                    String::new()
+                };
+                opt_list.push(format!("{i}) {} ({}){listener_desc}", x.0, x.1));
             }
             println!(
-                "There are multiple quests that match. Enter the number of which quest to pick, or enter \"q\" or \"quit\" to quit."
+                "Multiple matching quests found. Enter the number of which quest to pick, or enter \"q\", \"quit\", or nothing to quit."
             );
+            if quest_list.len() > 10{
+                println!("Only the first 10 matching quests are shown.")
+            }
             for line in &opt_list {
                 println!("{line}");
             }
             loop {
                 let mut input = String::new();
-                let _ = std::io::stdin().read_line(&mut input)?;
-                input = input.trim().to_string();
-                if input == "q" || input == "quit" {
-                    break;
-                } else if let Ok(index) = input.parse::<usize>()
-                    && index < opt_list.len()
-                {
-                    quest_opt = database.get_quest(quest_list.get(0).unwrap().0)?;
+                let read_len = std::io::stdin().read_line(&mut input)?;
+                if read_len == 0 {
+                    println!("No input received, aborting.");
+                    is_quit = true;
                     break;
                 }
+                input = input.trim().to_string();
+                if input == "q" || input == "quit" {
+                    println!("Quitting.");
+                    is_quit = true;
+                    break;
+                } else if let Ok(index) = input.parse::<usize>() {
+                    if index < opt_list.len() {
+                        quest_opt = database.get_quest(quest_list.get(index).unwrap().0)?;
+                        break;
+                    } else {
+                        println!("That option isn't in the list, try again.");
+                    }
+                } else {
+                    println!("Couldn't read last input, try again.");
+                }
             }
-        } else {
-            quest_opt = database.get_quest(quest_list.get(0).unwrap().0)?;
         }
     }
 
@@ -498,7 +513,7 @@ fn main() -> Result<()> {
             &excel,
             &args,
         )?;
-    } else {
+    } else if !is_quit {
         println!("Unable to find quest")
     }
     let settings = Settings::global();
