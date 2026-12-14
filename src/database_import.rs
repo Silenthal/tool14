@@ -60,7 +60,7 @@ pub fn import_or_create_tables(
         };
 
         if !force_update && is_table_up_to_date {
-            return Ok(());
+            continue;
         }
 
         println!("Updating table {table_name}");

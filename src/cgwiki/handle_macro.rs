@@ -306,10 +306,7 @@ fn if_option_1(a1: &str, job_name: &str) -> String {
 fn if_option_2(a2: &str, _job_name: &str) -> String {
     if a2.contains("{{classjob") {
         // a2 is part of a prior classjob/task, so
-        let a2_stripped = a2
-            .strip_prefix("{{classjob|")
-            .and_then(|s| s.strip_suffix("}}"))
-            .unwrap_or(&a2);
+        let a2_stripped = a2.trim_prefix("{{classjob|").trim_suffix("}}");
         // paren_insert(a2_stripped, &_job_name)
         a2_stripped.to_string()
     } else {

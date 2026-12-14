@@ -184,7 +184,7 @@ fn print_quest(
                         } else {
                             String::new()
                         };
-                        let line_str = line.strip_prefix(&preamble).unwrap_or(line);
+                        let line_str = line.trim_prefix(&preamble);
                         if let Some(cap) = REGEX_HANDOVER.captures(line_str) {
                             let split_line_1 = format!(
                                 "*{}{}{}{}\n\n",
@@ -467,7 +467,7 @@ fn main() -> Result<()> {
             println!(
                 "Multiple matching quests found. Enter the number of which quest to pick, or enter \"q\", \"quit\", or nothing to quit."
             );
-            if quest_list.len() > 10{
+            if quest_list.len() > 10 {
                 println!("Only the first 10 matching quests are shown.")
             }
             for line in &opt_list {

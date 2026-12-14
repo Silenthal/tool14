@@ -47,8 +47,5 @@ pub fn clean_todo(input: &str) -> String {
 }
 
 pub fn clean_journal(input: &str) -> String {
-    input
-        .strip_prefix("\u{E0BE} Quest Sync<br>")
-        .unwrap_or(input)
-        .to_string()
+    input.trim_prefix("\u{E0BE} Quest Sync<br>").to_string()
 }

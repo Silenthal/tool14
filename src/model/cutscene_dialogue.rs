@@ -18,9 +18,15 @@ use ironworks::{
 use regex::Regex;
 
 use crate::{
-    database::Database, detail_level::DetailLevel, model::{
-        camera_binding::create_target_list, cutscene::cttl::{CTTL, TLCommand, TLCommandKind, TimelineItem}, cutscene_simple::CutsceneSimple, name_reference::NameReference,
-    }, replace::dialogue_key_to_speaker,
+    database::Database,
+    detail_level::DetailLevel,
+    model::{
+        camera_binding::create_target_list,
+        cutscene::cttl::{CTTL, TLCommand, TLCommandKind, TimelineItem},
+        cutscene_simple::CutsceneSimple,
+        name_reference::NameReference,
+    },
+    replace::dialogue_key_to_speaker,
 };
 
 pub struct CutsceneDialogue {
@@ -103,12 +109,21 @@ impl CutsceneDialogue {
                             .ok()
                             .flatten()
                         {
-                            participant_to_speaker
-                                .entry(participant.id())
-                                .or_insert(NameReference::new(npc_name.clone(), help_obj.base_id().cast_signed()));
+                            participant_to_speaker.entry(participant.id()).or_insert(
+                                NameReference::new(
+                                    npc_name.clone(),
+                                    help_obj.base_id().cast_signed(),
+                                ),
+                            );
                         }
                     } else if help_obj.kind() == HelperKind::Player {
-                        participant_to_speaker.insert(participant.id(), NameReference::new("Player".to_string(), help_obj.base_id().cast_signed()));
+                        participant_to_speaker.insert(
+                            participant.id(),
+                            NameReference::new(
+                                "Player".to_string(),
+                                help_obj.base_id().cast_signed(),
+                            ),
+                        );
                     }
                 }
                 _ => {}
@@ -266,10 +281,10 @@ impl CutsceneDialogue {
                                         .and_then(|s| Some(s.clone()))
                                     {
                                         Some(s) => s,
-                                        None => {
-                                            NameReference::name_only(dialogue_key_to_speaker(Some(&speaker_key.to_string()))
-                                                .unwrap_or_default())
-                                        }
+                                        None => NameReference::name_only(
+                                            dialogue_key_to_speaker(Some(&speaker_key.to_string()))
+                                                .unwrap_or_default(),
+                                        ),
                                     };
                                     let mut final_dialogue_line = speaker_val.clone();
                                     let mut alt_name_speaker = String::new();
@@ -281,26 +296,25 @@ impl CutsceneDialogue {
                                             alt_name_speaker = format!("@{alt_name}");
                                         }
                                         final_dialogue_line = final_dialogue_line
-                                            .strip_prefix(format!("(-{alt_name}-)").as_str())
-                                            .unwrap_or(&final_dialogue_line)
+                                            .trim_prefix(&format!("(-{alt_name}-)"))
                                             .to_string();
                                     }
                                     if final_dialogue_line.trim() == "" {
                                         final_dialogue_line = "<voiced line>".to_string();
                                     }
-                                    let disambiguation_str = if detail_level == DetailLevel::FullScript
-                                    {
-                                        final_speaker.get_reference_prefix()
-                                        // format!(
-                                        //     "<!-- {}, {} -->\n",
-                                        //     final_speaker,
-                                        //     participant_to_id
-                                        //         .get(&actor.participant())
-                                        //         .unwrap_or(&0)
-                                        // )
-                                    } else {
-                                        String::new()
-                                    };
+                                    let disambiguation_str =
+                                        if detail_level == DetailLevel::FullScript {
+                                            final_speaker.get_reference_prefix()
+                                            // format!(
+                                            //     "<!-- {}, {} -->\n",
+                                            //     final_speaker,
+                                            //     participant_to_id
+                                            //         .get(&actor.participant())
+                                            //         .unwrap_or(&0)
+                                            // )
+                                        } else {
+                                            String::new()
+                                        };
                                     dialogue_str = format!(
                                         "{}{}{}: {}",
                                         disambiguation_str,
@@ -1037,12 +1051,7 @@ fn condition_list_narrow(
     if output_str.starts_with("false & ") {
         output_str = "false".to_string();
     }
-    if output_str.starts_with("true | ") {
-        output_str = output_str
-            .strip_prefix("true | ")
-            .unwrap_or(&output_str)
-            .to_string();
-    }
+    output_str = output_str.trim_prefix("true | ").to_string();
     Ok(vec![output_str])
 }
 

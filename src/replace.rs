@@ -560,15 +560,10 @@ pub fn process(
             let mut value_list: Vec<String> =
                 vals.split("λ ").map(|x| x.trim().to_string()).collect();
             let val_check = if value_list.len() == 1 {
-                let pre = value_list[0]
-                    .strip_prefix("self:")
-                    .and_then(|s| Some(s.to_string()))
-                    .unwrap_or(value_list[0].to_string());
-                let post = pre
-                    .strip_suffix("()")
-                    .and_then(|s| Some(s.to_string()))
-                    .unwrap_or(pre.clone());
-                post.to_string()
+                value_list[0]
+                    .trim_prefix("self:")
+                    .trim_suffix("()")
+                    .to_string()
             } else {
                 String::new()
             };
@@ -648,7 +643,7 @@ pub fn process(
                 let mut arg_list_ls = Vec::new();
                 for arg in temp_arg_list {
                     if arg.starts_with("unpack!") {
-                        let strip_arg = arg.strip_prefix("unpack!").unwrap();
+                        let strip_arg = arg.trim_prefix("unpack!");
                         if let Some(LuaValue::Table(x)) = state.local_var_map.get(strip_arg) {
                             if x.len() == 0 {
                                 arg_list_ls.push(format!("unpack({})", strip_arg));
@@ -733,8 +728,7 @@ pub fn process(
                                     let (_, [alt_name]) = caps.extract();
                                     alt_name_speaker = format!("@{alt_name}");
                                     final_dialogue_line = final_dialogue_line
-                                        .strip_prefix(format!("(-{alt_name}-)").as_str())
-                                        .unwrap_or(&final_dialogue_line)
+                                        .trim_prefix(&format!("(-{alt_name}-)"))
                                         .to_string();
                                 }
                                 if final_speaker.name == "SYSTEM" && alt_name_speaker != "" {
@@ -742,7 +736,11 @@ pub fn process(
                                 }
                                 trim_after = state.detail_level != DetailLevel::FullScript;
                                 let prefix = if state.detail_level == DetailLevel::FullScript {
-                                    format!("{}\n\n{}", cap[0].to_string(), final_speaker.get_reference_prefix())
+                                    format!(
+                                        "{}\n\n{}",
+                                        cap[0].to_string(),
+                                        final_speaker.get_reference_prefix()
+                                    )
                                 } else {
                                     String::new()
                                 };
@@ -826,8 +824,7 @@ pub fn process(
                                     let (_, [alt_name]) = caps.extract();
                                     alt_name_speaker = format!("@{alt_name}");
                                     final_dialogue_line = final_dialogue_line
-                                        .strip_prefix(format!("(-{alt_name}-)").as_str())
-                                        .unwrap_or(&final_dialogue_line)
+                                        .trim_prefix(&format!("(-{alt_name}-)"))
                                         .to_string();
                                 }
                                 if final_speaker.name == "SYSTEM" && alt_name_speaker != "" {
@@ -835,7 +832,11 @@ pub fn process(
                                 }
                                 trim_after = state.detail_level != DetailLevel::FullScript;
                                 let prefix = if state.detail_level == DetailLevel::FullScript {
-                                    format!("{}\n\n{}", cap[0].to_string(), final_speaker.get_reference_prefix())
+                                    format!(
+                                        "{}\n\n{}",
+                                        cap[0].to_string(),
+                                        final_speaker.get_reference_prefix()
+                                    )
                                 } else {
                                     String::new()
                                 };
@@ -917,8 +918,7 @@ pub fn process(
                                     let (_, [alt_name]) = caps.extract();
                                     alt_name_speaker = format!("@{alt_name}");
                                     final_dialogue_line = final_dialogue_line
-                                        .strip_prefix(format!("(-{alt_name}-)").as_str())
-                                        .unwrap_or(&final_dialogue_line)
+                                        .trim_prefix(&format!("(-{alt_name}-)"))
                                         .to_string();
                                 }
                                 if final_speaker.name == "SYSTEM" && alt_name_speaker != "" {
@@ -926,7 +926,11 @@ pub fn process(
                                 }
                                 trim_after = state.detail_level != DetailLevel::FullScript;
                                 let prefix = if state.detail_level == DetailLevel::FullScript {
-                                    format!("{}\n\n{}", cap[0].to_string(), final_speaker.get_reference_prefix())
+                                    format!(
+                                        "{}\n\n{}",
+                                        cap[0].to_string(),
+                                        final_speaker.get_reference_prefix()
+                                    )
                                 } else {
                                     String::new()
                                 };
@@ -1009,8 +1013,7 @@ pub fn process(
                                     let (_, [alt_name]) = caps.extract();
                                     alt_name_speaker = format!("@{alt_name}");
                                     final_dialogue_line = final_dialogue_line
-                                        .strip_prefix(format!("(-{alt_name}-)").as_str())
-                                        .unwrap_or(&final_dialogue_line)
+                                        .trim_prefix(&format!("(-{alt_name}-)"))
                                         .to_string();
                                 }
                                 if final_speaker.name == "SYSTEM" && alt_name_speaker != "" {
@@ -1018,7 +1021,11 @@ pub fn process(
                                 }
                                 trim_after = state.detail_level != DetailLevel::FullScript;
                                 let prefix = if state.detail_level == DetailLevel::FullScript {
-                                    format!("{}\n\n{}", cap[0].to_string(), final_speaker.get_reference_prefix())
+                                    format!(
+                                        "{}\n\n{}",
+                                        cap[0].to_string(),
+                                        final_speaker.get_reference_prefix()
+                                    )
                                 } else {
                                     String::new()
                                 };
@@ -1098,8 +1105,7 @@ pub fn process(
                                     let (_, [alt_name]) = caps.extract();
                                     alt_name_speaker = format!("@{alt_name}");
                                     final_dialogue_line = final_dialogue_line
-                                        .strip_prefix(format!("(-{alt_name}-)").as_str())
-                                        .unwrap_or(&final_dialogue_line)
+                                        .trim_prefix(&format!("(-{alt_name}-)"))
                                         .to_string();
                                 }
                                 if final_speaker.name == "SYSTEM" && alt_name_speaker != "" {
@@ -1107,7 +1113,11 @@ pub fn process(
                                 }
                                 trim_after = state.detail_level != DetailLevel::FullScript;
                                 let prefix = if state.detail_level == DetailLevel::FullScript {
-                                    format!("{}\n\n{}", cap[0].to_string(), final_speaker.get_reference_prefix())
+                                    format!(
+                                        "{}\n\n{}",
+                                        cap[0].to_string(),
+                                        final_speaker.get_reference_prefix()
+                                    )
                                 } else {
                                     String::new()
                                 };
@@ -1546,8 +1556,7 @@ pub fn dialogue_key_to_speaker(input_opt: Option<&String>) -> Option<String> {
     // TEXT, quest ID, quest number offset, and a name somewhere with the rest as numbers
     if let Some(input) = input_opt {
         let parts = input
-            .strip_prefix("self.")
-            .unwrap_or(input)
+            .trim_prefix("self.")
             .split('_')
             .filter(|s| !s.is_empty());
 
@@ -1617,10 +1626,7 @@ fn get_lua_val(val: &str) -> Option<LuaValue> {
 }
 
 fn get_self_var_name(key: Option<&String>) -> Option<String> {
-    key.and_then(|name| match name.strip_prefix("self.") {
-        Some(stripped) => Some(stripped.to_string()),
-        None => Some(name.clone()),
-    })
+    key.and_then(|name| Some(name.trim_prefix("self.").to_string()))
 }
 
 fn get_self_var_value(
@@ -1694,11 +1700,7 @@ fn eval_func(
             // var_map: HashMap::new(),
         })))
     } else if val.starts_with("{") && val.ends_with("}") {
-        let inner = val
-            .strip_prefix('{')
-            .and_then(|v| v.strip_suffix('}'))
-            .unwrap_or_default()
-            .trim();
+        let inner = val.trim_prefix('{').trim_suffix('}').trim();
         if inner == "" {
             return Ok(Some(LuaValue::Table(Vec::new())));
         }
